@@ -30,7 +30,9 @@ jobs:
           path: atelier_runner
       - name: Check out the siblings
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The siblings are private, and `github.token` can read only this
+          # repository. A fine-grained token, read-only on the Atelier repos.
+          GH_TOKEN: ${{ secrets.ATELIER_READ_TOKEN }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           for repo in atelier_spec; do
