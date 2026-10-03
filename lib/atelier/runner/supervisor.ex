@@ -25,6 +25,7 @@ defmodule Atelier.Runner.Supervisor do
   @impl true
   def init(_opts) do
     children = [
+      Atelier.Store.HTTP.Cache,
       Atelier.CacheInvalidator,
       Atelier.Runner.Sync,
       Atelier.Files.Uploader,

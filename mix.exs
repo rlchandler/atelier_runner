@@ -59,6 +59,7 @@ defmodule AtelierRunner.MixProject do
   #                     idle where there is not
   #   req             — the HTTP store, which is how a sandbox reaches the
   #                     runner API
+  #   telemetry       — what each of those requests cost
   #
   # No Repo, no adapter, no migrations, no control plane. Those are `atelier`,
   # which depends on this.
@@ -69,6 +70,7 @@ defmodule AtelierRunner.MixProject do
       {:jason, "~> 1.4"},
       {:phoenix_pubsub, "~> 2.1"},
       {:req, "~> 0.5"},
+      {:telemetry, "~> 1.0"},
       {:plug, "~> 1.15", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]

@@ -42,6 +42,12 @@ defmodule Atelier.Runner.Sync do
     if Store.local?() do
       :ignore
     else
+      # Refuses to start against a far side speaking another wire format, or a
+      # URL a key should not be sent to. A far side that is simply not up yet is
+      # logged and waited for.
+      store = Store.impl()
+      if Config.exports?(store, :check!, 0), do: store.check!()
+
       send(self(), :sync)
       {:ok, %{}}
     end

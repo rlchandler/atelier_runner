@@ -190,10 +190,21 @@ defmodule Atelier.Observability do
           key = known_key(key),
           not is_nil(key),
           into: %{},
-          do: {key, value}
+          do: {key, from_wire(key, value)}
 
     :persistent_term.put(@overrides_key, known)
   end
+
+  # Over JSON, `only_correlation: [conversation_id: [...]]` arrives as a map
+  # with string keys. A field this node does not declare is dropped: it could
+  # not match anything here anyway.
+  defp from_wire(:only_correlation, value) when is_map(value) do
+    names = Map.new(Correlation.names(), &{Atom.to_string(&1), &1})
+
+    for {field, values} <- value, name = names[to_string(field)], do: {name, values}
+  end
+
+  defp from_wire(_key, value), do: value
 
   defp known_key(key) when key in @mutable, do: key
   defp known_key(key) when is_binary(key), do: Enum.find(@mutable, &(Atom.to_string(&1) == key))
