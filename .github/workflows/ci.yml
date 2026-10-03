@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+# A superseded run on the same branch is a run whose answer nobody wants.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  precommit:
+    runs-on: ubuntu-latest
+
+    env:
+      MIX_ENV: test
+      # No database: this package runs where there is none, and its suite proves
+      # it by not having one. The siblings come from the checkouts this job
+      # makes, not from git. A pull
+      # request has to be tested against the code beside it; resolving the git
+      # dependency would test it against whatever `main` happened to hold.
+      ATELIER_DEPS: path
+
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: atelier_runner
+      - name: Check out the siblings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          for repo in atelier_spec; do
+            git clone --depth 1 --branch "$BRANCH" \
+              "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository_owner }}/$repo.git" \
+              "$repo" 2>/dev/null \
+              || git clone --depth 1 \
+                "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository_owner }}/$repo.git" \
+                "$repo"
+            echo "$repo -> $(git -C "$repo" rev-parse --abbrev-ref HEAD)"
+          done
+
+
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: atelier_runner/.tool-versions
+          version-type: strict
+
+      - name: Restore the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            atelier_runner/deps
+            atelier_runner/_build
+          key: ${{ runner.os }}-atelier_runner-${{ hashFiles(format('{0}/mix.lock', 'atelier_runner')) }}
+          restore-keys: ${{ runner.os }}-atelier_runner-
+
+      - run: mix deps.get
+        working-directory: atelier_runner
+
+      # The same alias a person runs before committing: warnings-as-errors, no
+      # unused dependencies, formatting checked, and the suite. CI running
+      # something else would be CI answering a different question.
+      - run: mix precommit
+        working-directory: atelier_runner
