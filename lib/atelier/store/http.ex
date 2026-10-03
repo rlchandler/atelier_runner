@@ -76,8 +76,17 @@ defmodule Atelier.Store.HTTP do
   """
   @spec check!() :: :ok
   def check! do
-    insecure!()
+    check_url!()
+    check_wire!()
+  end
 
+  @doc "The URL half of `check!/0`: refuses a key over plain HTTP to a public host. No I/O."
+  @spec check_url!() :: :ok
+  def check_url!, do: insecure!()
+
+  @doc "The wire half of `check!/0`: asks the far side what it speaks."
+  @spec check_wire!() :: :ok
+  def check_wire! do
     case request(:get, "/v1/describe", retries: 0) do
       {:ok, %{"wire_format" => version}} when version == unquote(Wire.version()) ->
         :ok
@@ -363,9 +372,19 @@ defmodule Atelier.Store.HTTP do
       |> Req.merge(opts)
       |> Req.merge(Keyword.get(store_opts, :req_options, []))
 
-    result = Req.request(req)
+    result = safely(req)
     telemetry(method, path, started, result)
     respond(result, raw?)
+  end
+
+  # A request that raises — a misconfigured plug, a decoder choking on a body —
+  # is a far side this runner cannot use right now, which is what
+  # `:unavailable` already says. Raising out of a store call would take the
+  # agent down with it.
+  defp safely(req) do
+    Req.request(req)
+  rescue
+    error -> {:error, error}
   end
 
   # Reads, and writes that name what they write, may be repeated. See "What is

@@ -42,18 +42,26 @@ defmodule Atelier.Runner.Sync do
     if Store.local?() do
       :ignore
     else
-      # Refuses to start against a far side speaking another wire format, or a
-      # URL a key should not be sent to. A far side that is simply not up yet is
-      # logged and waited for.
+      # A URL a key should not be sent to is refused here, before anything is
+      # sent. Whether the far side speaks this wire format is asked on the
+      # first sync rather than in `init/1`, so a boot is never held up by the
+      # network — and a mismatch still stops the runner, by failing this
+      # process until its supervisor gives up.
       store = Store.impl()
-      if Config.exports?(store, :check!, 0), do: store.check!()
+      if Config.exports?(store, :check_url!, 0), do: store.check_url!()
 
-      send(self(), :sync)
+      send(self(), :first_sync)
       {:ok, %{}}
     end
   end
 
   @impl true
+  def handle_info(:first_sync, state) do
+    store = Store.impl()
+    if Config.exports?(store, :check_wire!, 0), do: store.check_wire!()
+    handle_info(:sync, state)
+  end
+
   def handle_info(:sync, state) do
     sync()
     Process.send_after(self(), :sync, interval())

@@ -31,6 +31,7 @@ defmodule Atelier.Runner do
   ## What you can do here
 
     * `resolve/2` — the definition to build an agent from
+    * `build_agent/2` — the agent itself, as your runtime builds it
     * `run/4` — run a definition against an input and record the run
     * `start_composition/3`, `advance_composition/2`, `drive_composition/2`,
       `run_composition/3`, `approve_node/3`, `retry_composition/1`,
@@ -52,6 +53,13 @@ defmodule Atelier.Runner do
 
   @doc "The definition to build `agent_key` from. See `Atelier.Resolver.resolve/2`."
   defdelegate resolve(agent_key, opts \\ []), to: Resolver
+
+  @doc """
+  Build the agent your runtime builds for an agent key or a definition — the
+  live version, resolved through the store, with its prompt filled from
+  `:context` and its tools bound. See `Atelier.Runtime.build/2`.
+  """
+  defdelegate build_agent(definition_or_key, opts \\ []), to: Atelier.Runtime, as: :build
 
   @doc "Run a definition against a fixture or an input, and record the run."
   defdelegate run(subject_or_id, definition, fixture_or_input, opts \\ []), to: Execution

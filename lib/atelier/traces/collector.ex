@@ -206,6 +206,12 @@ defmodule Atelier.Traces.Collector do
       {:ok, seq} -> seq
       {:error, _reason} -> 0
     end
+  rescue
+    # A store that raises — a database connection lost mid-query — is a store
+    # that cannot answer, and the Collector outliving it is the point.
+    _ -> 0
+  catch
+    :exit, _ -> 0
   end
 
   defp seq_cached(%{seqs: seqs, cold_seqs: cold}, trace_id) do
