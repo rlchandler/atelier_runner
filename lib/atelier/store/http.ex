@@ -256,6 +256,22 @@ defmodule Atelier.Store.HTTP do
     end
   end
 
+  ## Streams -------------------------------------------------------------------
+
+  @doc """
+  Send a batch of stream events to the host over the runner API — the way
+  `Atelier.Stream.Remote` sends them when there is no channel. Not repeated on
+  failure: a stream is best effort, and the caller keeps the batch and tries
+  again later.
+  """
+  @spec post_stream_events([map()]) :: :ok | {:error, term()}
+  def post_stream_events(events) do
+    case request(:post, "/v1/streams/events", json: %{"events" => events}, retries: 0) do
+      {:ok, _body} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   ## Files ---------------------------------------------------------------------
 
   @impl true

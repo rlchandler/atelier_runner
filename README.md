@@ -52,6 +52,17 @@ credentials come with the sandbox: the runner runs your code where it runs.
 covers the host side, what changes when the store is remote, and Fly.
 `atelier_examples/hello_runner` is the smallest complete one.
 
+## Streaming
+
+A run can stream what its agent does — tokens, tool calls, composition nodes —
+as it does it. Pass `stream: "conv-123"` (or `stream: true` for the run's own
+id); the host listens with `Atelier.Stream.subscribe/1`. From a sandbox the
+events go to the host over the runner API, or over a Phoenix channel when you
+add [`slipstream`](https://hex.pm/packages/slipstream) and set
+`stream_socket:`. Best effort, batched every 30 ms, and a stream that cannot
+keep up sheds deltas and says so with a `gap` — never the events a listener
+waits for. See `docs/remote-runner.md` §4.
+
 ## What it holds
 
 | | |
@@ -63,6 +74,7 @@ covers the host side, what changes when the store is remote, and Fly.
 | `Atelier.Runs.Execution`, `Atelier.Tools.Invocation` | recording what ran |
 | `Atelier.Tests.Runner`, `Atelier.Tests.Assertion`, `mix atelier.test` | the regression suite |
 | `Atelier.Traces.Capture`, `Atelier.Traces.Collector` | what agents did |
+| `Atelier.Stream`, `Atelier.Stream.Remote` | what agents are doing, as they do it |
 | `Atelier.Test.StoreConformance` | the suite every store passes |
 
 Module names are the ones they had in `atelier`; they ship from here now.

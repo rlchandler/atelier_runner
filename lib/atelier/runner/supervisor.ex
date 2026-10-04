@@ -8,9 +8,11 @@ defmodule Atelier.Runner.Supervisor do
     * **here** (`Atelier.Store.Ecto`) — the cache invalidator, listening for
       publishes on the host's PubSub;
     * **elsewhere** (`Atelier.Store.HTTP`) — `Atelier.Runner.Sync`, which copies
-      the observability switches from the far side, and
+      the observability switches from the far side;
       `Atelier.Files.Uploader`, which sends the far side the files tools write
-      here. A cached definition expires on its own (`Atelier.Resolver`).
+      here; and `Atelier.Stream.Remote` (with its channel, when configured),
+      which sends it what agents are doing as they do it. A cached definition
+      expires on its own (`Atelier.Resolver`).
 
   The ones that do not apply start as `:ignore`, so one tree serves both.
 
@@ -24,13 +26,22 @@ defmodule Atelier.Runner.Supervisor do
 
   @impl true
   def init(_opts) do
-    children = [
-      Atelier.Store.HTTP.Cache,
-      Atelier.CacheInvalidator,
-      Atelier.Runner.Sync,
-      Atelier.Files.Uploader,
-      Atelier.Traces.Collector
-    ]
+    # The channel client exists only when `slipstream` is installed; a runner
+    # that does not stream over a socket never compiles it.
+    channel =
+      if Code.ensure_loaded?(Atelier.Stream.Remote.Channel),
+        do: [Atelier.Stream.Remote.Channel],
+        else: []
+
+    children =
+      [
+        Atelier.Store.HTTP.Cache,
+        Atelier.CacheInvalidator,
+        Atelier.Runner.Sync,
+        Atelier.Files.Uploader,
+        Atelier.Traces.Collector,
+        Atelier.Stream.Counters
+      ] ++ channel ++ [Atelier.Stream.Remote]
 
     Supervisor.init(children, strategy: :one_for_one)
   end
