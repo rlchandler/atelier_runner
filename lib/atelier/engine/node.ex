@@ -66,10 +66,9 @@ defmodule Atelier.Engine.Node do
             {:repair_from, from, reason}
 
           true ->
-            Host.on_node(:repairing, composition_run, node, %{
-              attempt: repairs + 1,
-              reason: reason
-            })
+            payload = %{attempt: repairs + 1, reason: reason}
+            Host.on_node(:repairing, composition_run, node, payload)
+            Atelier.Engine.stream_node(composition_run, node, :repairing, %{run: claim_run})
 
             attempt(
               composition_run,
@@ -150,6 +149,8 @@ defmodule Atelier.Engine.Node do
       |> Keyword.put(:into, claim_run.id)
       |> Keyword.put(:node_id, node["id"])
       |> Keyword.put(:parent_run_id, composition_run.id)
+      # The composition's stream, so one subscription follows every node.
+      |> Keyword.put(:stream, Atelier.Engine.stream_of(composition_run))
 
     input = %{
       "messages" => messages(node, inputs),

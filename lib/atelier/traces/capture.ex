@@ -89,6 +89,7 @@ defmodule Atelier.Traces.Capture do
       "delegation_call_id" => meta[:delegation_call_id],
       "composition_run_id" => stringify_id(meta[:composition_run_id]),
       "node_run_id" => stringify_id(meta[:node_run_id]),
+      "stream" => meta[:stream],
       "iteration" => meta[:iteration],
       "node_label" => meta[:node_label],
       "model" => meta[:model],

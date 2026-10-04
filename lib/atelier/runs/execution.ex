@@ -49,6 +49,8 @@ defmodule Atelier.Runs.Execution do
     * `:middleware` — per-run overrides of the definition's stack
     * `:iteration` — for a node run, which attempt at that node this was
     * `:trusted` — a host's own production run, which no refusal applies to
+    * `:stream` — stream what the agent does, as it does it: a name, or `true`
+      for this run's id. See `Atelier.Stream`
 
   A failure to build the request is recorded as an errored run rather than
   returned as a bare error: an attempt that failed because a required context
@@ -74,6 +76,31 @@ defmodule Atelier.Runs.Execution do
     run_id = Keyword.get(opts, :into) || Ecto.UUID.generate()
     opts = Keyword.put(opts, :node_run_id, run_id)
 
+    # A stream, when one was asked for: the runtime is handed an emitter for
+    # what the agent does, and a run that is not one node of a composition opens
+    # and closes the stream itself. A node's stream is the composition's, which
+    # the engine opens and closes.
+    stream = Atelier.Stream.resolve(Keyword.get(opts, :stream), run_id)
+    nested? = not is_nil(Keyword.get(opts, :node_id))
+    meta = [run_id: run_id, node_id: Keyword.get(opts, :node_id), iteration: opts[:iteration]]
+
+    opts =
+      if stream,
+        do:
+          opts
+          |> Keyword.put(:on_event, Atelier.Stream.emitter(stream, meta))
+          |> Keyword.put(:stream_id, stream),
+        else: opts
+
+    unless nested? do
+      Atelier.Stream.emit(
+        stream,
+        :started,
+        %{"agent_key" => definition.agent_key, "mode" => to_string(opts[:mode] || :replay)},
+        meta
+      )
+    end
+
     # No `seq`, and no label unless the caller named one: the store allocates
     # the first and counts samples for the second, on the side that has the
     # database, so two runners recording at once cannot both take the same one.
@@ -92,14 +119,31 @@ defmodule Atelier.Runs.Execution do
       })
       |> put_label(Keyword.get(opts, :label))
 
-    case Request.build(definition, input, opts) do
-      {:ok, request} ->
-        execute(base, definition, input, request, opts)
+    result =
+      case Request.build(definition, input, opts) do
+        {:ok, request} ->
+          execute(base, definition, input, request, opts)
 
-      {:error, reason} ->
-        insert(Map.merge(base, %{request: %{}, status: "error", error: describe(reason)}))
-    end
+        {:error, reason} ->
+          insert(Map.merge(base, %{request: %{}, status: "error", error: describe(reason)}))
+      end
+
+    unless nested?, do: close_stream(stream, result, meta)
+    result
   end
+
+  # `done` with how it ended, or `error` with why — the event a listener waits
+  # for before it reads the recorded run.
+  defp close_stream(nil, _result, _meta), do: :ok
+
+  defp close_stream(stream, {:ok, %Run{status: "error", error: error}}, meta),
+    do: Atelier.Stream.emit(stream, :error, %{"message" => error || "failed"}, meta)
+
+  defp close_stream(stream, {:ok, %Run{status: status}}, meta),
+    do: Atelier.Stream.emit(stream, :done, %{"status" => status}, meta)
+
+  defp close_stream(stream, {:error, reason}, meta),
+    do: Atelier.Stream.emit(stream, :error, %{"message" => describe(reason)}, meta)
 
   @doc """
   The working copy a captured request implies: its prompt as sent — rendered,

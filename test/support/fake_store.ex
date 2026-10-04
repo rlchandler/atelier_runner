@@ -42,6 +42,9 @@ defmodule Atelier.FakeStore do
     end
   end
 
+  @doc "The stream fallback the HTTP store offers, answered like any callback."
+  def post_stream_events(events), do: dispatch(:post_stream_events, [events])
+
   defp dispatch(name, args) do
     fun =
       Agent.get_and_update(__MODULE__, fn state ->

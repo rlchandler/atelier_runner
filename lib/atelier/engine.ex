@@ -88,6 +88,11 @@ defmodule Atelier.Engine do
     subject =
       Keyword.get_lazy(opts, :subject, fn -> Subject.composition(version.composition_id) end)
 
+    # Chosen here rather than by the insert, so `stream: true` can name the
+    # stream after the run before the run exists.
+    id = Ecto.UUID.generate()
+    stream = Atelier.Stream.resolve(Keyword.get(opts, :stream), id)
+
     execution = %{
       "composition_version_id" => version.id,
       "pattern" => version.pattern,
@@ -100,13 +105,18 @@ defmodule Atelier.Engine do
       "mode" => to_string(Keyword.get(opts, :mode, :replay)),
       "trusted" => Keyword.get(opts, :trusted, false) == true,
       "tool_stubs" => Keyword.get(opts, :tool_stubs, %{}),
-      "max_concurrency" => Keyword.get(opts, :max_concurrency)
+      "max_concurrency" => Keyword.get(opts, :max_concurrency),
+      # Kept on the run, so every later drive — another job, another runner,
+      # an `Atelier.Engine.Driver` picking it up — streams to the same place
+      # without being told.
+      "stream" => stream
     }
 
     attrs =
       subject
       |> Subject.columns()
       |> Map.merge(%{
+        id: id,
         status: "running",
         mode: execution["mode"],
         request: %{},
@@ -115,7 +125,16 @@ defmodule Atelier.Engine do
         target_ref: to_string(version.version)
       })
 
-    Store.record_run(attrs)
+    with {:ok, run} <- Store.record_run(attrs) do
+      Atelier.Stream.emit(
+        stream,
+        :started,
+        %{"composition_version_id" => version.id, "mode" => execution["mode"]},
+        run_id: run.id
+      )
+
+      {:ok, run}
+    end
   end
 
   @doc """
@@ -180,7 +199,7 @@ defmodule Atelier.Engine do
         fail(run, node, nil, describe(reason))
 
       {:ok, claim_run} ->
-        Host.on_node(:started, run, node, %{run: claim_run})
+        notify(:started, run, node, %{run: claim_run})
 
         case execute(run, node, claim_run, opts) do
           {:ok, produced} -> apply_result(run, node, claim_run, produced)
@@ -306,7 +325,7 @@ defmodule Atelier.Engine do
 
           case claim(run, node) do
             {:ok, claim_run} ->
-              Host.on_node(:started, run, node, %{run: claim_run})
+              notify(:started, run, node, %{run: claim_run})
               {node, claim_run, execute(run, node, claim_run, opts)}
 
             :taken ->
@@ -412,7 +431,7 @@ defmodule Atelier.Engine do
         # which is exactly what `on_node(:completed, ...)` is for.
         claim_run = close_claim(claim_run, %{status: "completed"})
 
-        Host.on_node(:completed, run, node, %{
+        notify(:completed, run, node, %{
           run: claim_run,
           output: output_of(node, produced),
           produced: produced
@@ -508,7 +527,7 @@ defmodule Atelier.Engine do
         if attempt > repair_max(node) do
           fail(rewound, node, nil, reason)
         else
-          Host.on_node(:repairing, rewound, target_node, %{
+          notify(:repairing, rewound, target_node, %{
             attempt: attempt,
             reason: reason,
             asked_by: node["id"]
@@ -537,7 +556,14 @@ defmodule Atelier.Engine do
     error = "#{node["label"] || node["id"]}: #{to_string_reason(reason)}"
     {:ok, failed} = mutate(run, fn _current -> %{status: "error", error: error} end)
 
-    Host.on_node(:failed, failed, node, %{run: claim_run, reason: reason})
+    notify(:failed, failed, node, %{run: claim_run, reason: reason})
+
+    stream_of(failed)
+    |> Atelier.Stream.emit(
+      :error,
+      %{"message" => "#{node["label"] || node["id"]}: #{to_string_reason(reason)}"},
+      run_id: failed.id
+    )
 
     {:failed, failed, node, reason}
   end
@@ -556,10 +582,12 @@ defmodule Atelier.Engine do
 
     if gated do
       {:ok, run} = mutate(run, fn _current -> %{status: "gated"} end)
-      Host.on_node(:gated, run, gated, %{})
+      notify(:gated, run, gated, %{})
+      Atelier.Stream.emit(stream_of(run), :done, %{"status" => "gated"}, run_id: run.id)
       {:gated, run, gated}
     else
       {:ok, run} = mutate(run, fn _current -> %{status: "completed"} end)
+      Atelier.Stream.emit(stream_of(run), :done, %{"status" => "completed"}, run_id: run.id)
       {:done, run}
     end
   end
@@ -659,6 +687,32 @@ defmodule Atelier.Engine do
 
   defp put_in_map(execution, key, id, value),
     do: Map.update(execution, key, %{id => value}, &Map.put(&1, id, value))
+
+  # The host hears about a node through `Atelier.Engine.Host`, and a stream —
+  # when the run has one — through a `node` event; the same moments, both ways.
+  defp notify(event, run, node, payload) do
+    Host.on_node(event, run, node, payload)
+    stream_node(run, node, event, payload)
+  end
+
+  @doc false
+  # A node changed, onto the run's stream. `Atelier.Engine.Node` calls this for
+  # a repair inside one visit, which the engine does not see.
+  def stream_node(run, node, event, payload \\ %{}) do
+    claim = payload[:run]
+
+    Atelier.Stream.emit(
+      stream_of(run),
+      :node,
+      %{"event" => Atom.to_string(event), "label" => node["label"] || node["id"]},
+      run_id: run.id,
+      node_id: node["id"],
+      iteration: claim && claim.iteration
+    )
+  end
+
+  @doc false
+  def stream_of(%Run{execution: execution}), do: (execution || %{})["stream"]
 
   # How many times a write may lose to another driver before this one gives up.
   # Each loss means somebody else changed the run in the moment between this

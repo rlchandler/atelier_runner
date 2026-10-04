@@ -89,6 +89,15 @@ defmodule Atelier.Runtime do
     * `:max_turns` — how many model calls before giving up
     * `:agent_id` — the identity to run under; an experiment always passes a
       scratch one
+    * `:on_event` — a function called with `{type, data}` for each thing the
+      agent does as it does it: `{:delta, %{"text" => …}}`, `{:thinking, …}`,
+      `{:tool_call, %{"name", "call_id", "arguments"}}`,
+      `{:tool_result, %{"name", "call_id", "ok?", "result"}}`,
+      `{:message, %{"text", "usage"}}` — the shapes `Atelier.Stream.Event`
+      documents. An adapter that can stream says so with
+      `capabilities().streaming` and asks its model to stream when this is
+      given; one that cannot ignores it. `build/2` takes it too, so an agent a
+      host executes itself streams the same way.
 
   An interrupt comes back rather than being answered here: whether to approve a
   tool call is not the runtime's decision.
@@ -98,8 +107,13 @@ defmodule Atelier.Runtime do
 
   @doc """
   What this adapter can do, so the builder never offers a mode that then fails.
+  `streaming: true` when it honours `:on_event`.
   """
-  @callback capabilities() :: %{modes: [mode()], interrupts: boolean()}
+  @callback capabilities() :: %{
+              required(:modes) => [mode()],
+              required(:interrupts) => boolean(),
+              optional(:streaming) => boolean()
+            }
 
   @doc """
   Build the framework's agent from a definition, without running it.
@@ -219,6 +233,20 @@ defmodule Atelier.Runtime do
   end
 
   def build(%Definition{} = definition, opts) do
+    # A host executing the agent itself streams through the same sink as a run
+    # does: the runtime is handed an emitter, and the host closes the stream
+    # with `Atelier.Stream.done/2` when its execution ends.
+    opts =
+      case Atelier.Stream.resolve(Keyword.get(opts, :stream), nil) do
+        nil ->
+          opts
+
+        stream ->
+          opts
+          |> Keyword.put(:on_event, Atelier.Stream.emitter(stream))
+          |> Keyword.put(:stream_id, stream)
+      end
+
     case Atelier.Config.runtime() do
       nil ->
         {:error, :no_runtime_configured}

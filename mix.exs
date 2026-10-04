@@ -60,6 +60,8 @@ defmodule AtelierRunner.MixProject do
   #   req             — the HTTP store, which is how a sandbox reaches the
   #                     runner API
   #   telemetry       — what each of those requests cost
+  #   slipstream      — optional: the Phoenix-channel client a runner streams
+  #                     over. A runner that does not stream never installs it
   #
   # No Repo, no adapter, no migrations, no control plane. Those are `atelier`,
   # which depends on this.
@@ -71,6 +73,7 @@ defmodule AtelierRunner.MixProject do
       {:phoenix_pubsub, "~> 2.1"},
       {:req, "~> 0.5"},
       {:telemetry, "~> 1.0"},
+      {:slipstream, "~> 1.2", optional: true},
       {:plug, "~> 1.15", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
@@ -114,7 +117,7 @@ defmodule AtelierRunner.MixProject do
   @doc false
   def groups_for_modules do
     [
-      {"Start here", [Atelier.Runner]},
+      {"Start here", [Atelier.Runner, Atelier.Stream]},
       {"Where the database is", [Atelier.Store, Atelier.Store.HTTP]},
       {"Ports you may implement",
        [
