@@ -33,7 +33,7 @@ defmodule Atelier.Test.StoreConformance do
     * a suite manifest carries its cases and their fixtures; a test run recorded
       twice under one id is one test run
     * two drivers on one composition run, at once, run each node once and lose
-      nothing
+      nothing — tagged `:postgres`, the one database that promise is made on
 
   Test support. A host has no reason to use it.
   """
@@ -320,6 +320,9 @@ defmodule Atelier.Test.StoreConformance do
       end
 
       describe "#{inspect(@conformance_store)} — two drivers" do
+        # A promise Atelier makes on Postgres only: on SQLite the writes of two
+        # drivers would take turns, and one driver per run is what is promised.
+        @tag :postgres
         test "on one fan-out run, at once, run each node once", %{world: w} do
           {:ok, version} = Store.composition_version(w.composition_version_id)
           {:ok, run} = Atelier.Engine.start(version, %{"topic" => "otters"})
