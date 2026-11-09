@@ -175,21 +175,29 @@ defmodule Atelier.Engine.Node do
   # are in there. Preferring them meant the second step of every chain asked the
   # model the original question again instead of reading what the first step
   # answered — a run that completed, looked fine, and had no hand-off in it.
+  #
+  # A repair's reason (`repair_input/2`) is not upstream. Taken for it, an entry
+  # node's repair was handed the reason alone: the run's messages went, and the
+  # second attempt was asked to fix an answer to a question it never saw.
   defp messages(node, inputs) do
-    case Map.drop(inputs, ["messages"]) do
+    case Map.drop(inputs, ["messages", "repair"]) do
       upstream when upstream == %{} -> own_messages(node, inputs)
       _upstream -> [%{"role" => "user", "content" => rendered(node, inputs)}]
     end
   end
 
-  # The run's own messages, plus this node's instruction if it has one. The
-  # instruction used to be dropped here: `rendered/2` appends it, and an entry
-  # node never reaches `rendered/2` — so the one place a per-node prompt matters
-  # most, a router's classifier, was the one place it did nothing.
+  # The run's own messages, plus this node's instruction if it has one, and
+  # the repair's reason if it's being repaired. The instruction used to be
+  # dropped here: `rendered/2` appends it, and an entry node never reaches
+  # `rendered/2` — so the one place a per-node prompt matters most, a router's
+  # classifier, was the one place it did nothing.
   defp own_messages(node, inputs) do
     case Map.get(inputs, "messages") do
-      messages when is_list(messages) and messages != [] -> messages ++ instruction(node)
-      _ -> [%{"role" => "user", "content" => rendered(node, inputs)}]
+      messages when is_list(messages) and messages != [] ->
+        messages ++ instruction(node) ++ repair(inputs)
+
+      _ ->
+        [%{"role" => "user", "content" => rendered(node, inputs)}]
     end
   end
 
@@ -197,6 +205,11 @@ defmodule Atelier.Engine.Node do
     do: [%{"role" => "user", "content" => prompt}]
 
   defp instruction(_node), do: []
+
+  defp repair(%{"repair" => reason}),
+    do: [%{"role" => "user", "content" => "# repair\n" <> to_text(reason)}]
+
+  defp repair(_inputs), do: []
 
   defp rendered(node, inputs) do
     body =
