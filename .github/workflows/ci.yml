@@ -30,17 +30,19 @@ jobs:
           path: atelier_runner
       - name: Check out the siblings
         env:
-          # The siblings are private, and `github.token` can read only this
-          # repository. A fine-grained token, read-only on the Atelier repos.
+          # Optional: a fine-grained token, read-only on the Atelier repos, for
+          # while they are private. Without it (public repos, or a pull request
+          # from a fork, which gets no secrets) the clone is anonymous.
           GH_TOKEN: ${{ secrets.ATELIER_READ_TOKEN }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
+          if [ -n "$GH_TOKEN" ]; then base="https://x-access-token:$GH_TOKEN@github.com"; else base="https://github.com"; fi
           for repo in atelier_spec; do
             git clone --depth 1 --branch "$BRANCH" \
-              "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository_owner }}/$repo.git" \
+              "$base/${{ github.repository_owner }}/$repo.git" \
               "$repo" 2>/dev/null \
               || git clone --depth 1 \
-                "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository_owner }}/$repo.git" \
+                "$base/${{ github.repository_owner }}/$repo.git" \
                 "$repo"
             echo "$repo -> $(git -C "$repo" rev-parse --abbrev-ref HEAD)"
           done
