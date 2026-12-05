@@ -10,6 +10,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only, whatever the repository default says: CI reads code and
+# writes nothing back.
+permissions:
+  contents: read
+
 jobs:
   precommit:
     runs-on: ubuntu-latest
