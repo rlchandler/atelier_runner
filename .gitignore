@@ -7,3 +7,7 @@ erl_crash.dump
 *.tar
 /tmp/
 /config/*_local.exs
+
+# IDE project files
+/.idea/
+*.iml
